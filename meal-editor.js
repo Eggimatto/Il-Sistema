@@ -27,6 +27,9 @@ function updateMeal(state,day,kind,values){
  const how=String(values.how||'').trim().slice(0,500);
  const shop=list(values.shop);
  if(!name||!ingredients)throw Error('Servono nome e ingredienti.');
+ const old=window.SistemaLifePlan?.getFood?.(state,day)?.[kind],changed=!!old&&(old.name!==name||old.ingredients!==ingredients);
+ if(changed&&p.meals?.[day]?.[kind]&&p.pantryV1?.consumed?.[day+'|'+kind]){p.pantryV1.reviewMeals=p.pantryV1.reviewMeals||{};p.pantryV1.reviewMeals[day+'|'+kind]=true;}
+ if(changed&&p.mealReviews?.[day]?.[kind])delete p.mealReviews[day][kind];
  if(kind==='snack1'||kind==='snack2'){
   p.snackOverrides[day]=p.snackOverrides[day]||{};
   p.snackOverrides[day][kind]={name,ingredients,method:how||'Spuntino pronto.',shop};
