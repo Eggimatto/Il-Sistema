@@ -71,6 +71,8 @@ const dinner={
  salmonrice:D('d_salmonrice','Riso con salmone e spinaci',[['rice',110],['salmon',150],['spinach',200],['oil',15]],'Cuoci il riso, il salmone a fondo e una porzione di spinaci; conserva il resto degli spinaci ancora congelato.','spinach',['riso','salmone']),
  eggspin:D('d_eggspin','Frittata, spinaci e pane',[['egg',3],['spinach',200],['bread',150],['oil',15]],'Cuoci una frittata con gli spinaci. Usa pane e olio per completare il pasto.','spinach',['uova','pane']),
  burg:D('d_burg','Hamburger con patate e carote',[['beef',150],['potato',250],['carrot',200],['bread',100],['oil',15]],'Cuoci completamente hamburger e patate; accompagna con carote, pane e olio.','potato_carrot',['carne','patate']),
+ burgZucchini:D('d_burg_zucchini','Hamburger con patate e zucchine',[['beef',150],['potato',250],['zucchini',200],['bread',100],['oil',15]],'Cuoci completamente hamburger, patate e zucchine. Conserva le altre patate e zucchine crude per il prossimo pasto.','patato_zucchini',['carne','patate','zucchine']),
+ riceChickenZucchini:D('d_rice_chicken_zucchini','Riso con pollo e zucchine',[['rice',110],['chicken',150],['zucchini',200],['oil',20]],'Cuoci il riso, il pollo a fondo e le zucchine; aggiungi olio. Conserva le zucchine rimanenti crude e in frigorifero.','zucchini',['riso','pollo','zucchine']),
  potatocod:D('d_potatocod','Merluzzo, patate e carote',[['cod',200],['potato',250],['carrot',200],['bread',100],['oil',20]],'Cuoci il merluzzo e usa la seconda porzione delle patate e carote; pane e olio a completare.','potato_carrot',['pesce','patate']),
  lentilrice:D('d_lentilrice','Riso, lenticchie e zucchine',[['rice',110],['lentils',150],['zucchini',200],['oil',20],['parm',20]],'Cuoci il riso e le zucchine; usa lenticchie in scatola ben sciacquate, se le tolleri. Se non tollerate sostituiscile con uova o pesce; modifica il pasto.','zucchini',['riso','legumi']),
  zucchinipasta:D('d_zucchinipasta','Pasta con sgombro e zucchine',[['pasta',110],['mackerel',100],['zucchini',200],['oil',15]],'Cuoci pasta e zucchine rimaste; unisci sgombro sgocciolato e olio.','zucchini',['pasta','pesce']),
@@ -103,11 +105,13 @@ const lunches=[L.chicken,L.breadParm,L.ham,L.pizzaHam,L.chicken2,shared.pasta,sh
 const dinners=[dinner.potatoegg,dinner.potatofish,dinner.ricechicken,dinner.pastatuna,null,dinner.salmonrice,dinner.eggspin,dinner.burg,dinner.potatocod,dinner.lentilrice,dinner.zucchinipasta,null,dinner.turkeygreen,dinner.chickgreen];
 const am=[sn.banana,sn.orange,sn.banana,sn.orange,sn.banana,sn.orange,sn.banana];
 const pm=[sn.yogurt,sn.yogurtbread,sn.milk,sn.milk,sn.bread,sn.yogurt,sn.yogurtbread];
+const isWeekend=d=>[0,6].includes(dow(d));
 function work(state,d){return state.lifePlan?.settings?.work?.days?.includes(dow(d))??(dow(d)>=1&&dow(d)<=5)}
 function sharedLunch(state,d){return !work(state,d)&&!!state.lifePlan?.settings?.food?.sharedLunchDays?.includes(dow(d))}
 function servings(state,d,k){return k==='lunch'&&sharedLunch(state,d)?2:1}
-function pool(state,d,k){const category=k==='lunch'?(work(state,d)?'deli':'shared'):'dinner';return recipes.filter(x=>x.category===category&&!(category==='deli'&&Object.hasOwn(deliReplacement,x.id)))}
+function pool(state,d,k){if(isWeekend(d)&&(k==='lunch'||k==='dinner'))return [];const category=k==='lunch'?(work(state,d)?'deli':'shared'):'dinner';return recipes.filter(x=>x.category===category&&!(category==='deli'&&Object.hasOwn(deliReplacement,x.id)))}
 function preferred(state,d,k,obs){
+ if(isWeekend(d)&&(k==='lunch'||k==='dinner'))return 'weekend_free';
  const i=index(d),pizzaDay=state.lifePlan?.settings?.food?.pizzaDay;
  if(k==='dinner'&&dow(d)===(Number.isInteger(pizzaDay)?pizzaDay:5))return 'friday_pizza';
  let id=k==='lunch'?lunches[i]:dinners[i]||dinner.pastatom;
@@ -115,6 +119,12 @@ function preferred(state,d,k,obs){
  if(byId[id]?.category!==category)id=pool(state,d,k)[i%pool(state,d,k).length]?.id;
  /* Keep ingredient-pair rotation stable. Only substitute within the same group
     for a clearly disliked meal; user can always edit individual dates. */
+ // Match ratings from earlier recipe versions, retaining the produce pair.
+ const favorite=ids=>{const a=ids.map(key=>obs?.stats?.[key]).filter(Boolean);const count=a.reduce((t,x)=>t+(x.count||0),0);return count?{count,avg:a.reduce((t,x)=>t+(x.sum||0),0)/count}:null};
+ const burger=favorite(['d_hamburger','s_hamburger',dinner.burg,dinner.burgZucchini]);
+ const rice=favorite([dinner.ricechicken,dinner.riceChickenZucchini,'d_pollo_riso']);
+ if(k==='dinner'&&dow(d)===1&&burger?.count>=2&&burger.avg>=4.5&&id===dinner.potatoegg)id=dinner.burgZucchini;
+ if(k==='dinner'&&dow(d)===3&&rice?.avg>=4&&id===dinner.lentilrice)id=dinner.riceChickenZucchini;
  const r=byId[id],v=obs?.stats?.[id];
  if(k==='dinner'&&r?.group&&v?.count>=2&&v.sum/v.count<3){
   const alt=pool(state,d,k).filter(x=>x.group===r.group&&x.id!==id);
@@ -209,9 +219,10 @@ function setStock(s,id,quantity,until,day=today()){
 function fmtDate(d){return new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'})}
 function macroHTML(m){return m?'<div class="np-macros"><span>Proteine <b>'+m.p+' g</b></span><span>Carboidrati <b>'+m.c+' g</b></span><span>Grassi <b>'+m.g+' g</b></span><span>Energia <b>~'+m.kcal+' kcal</b></span></div><small class="mp-muted">Stima per persona, non un obiettivo o limite. Verifica le etichette dei prodotti.</small>':''}
 function dayPanel(s,d,meals){
+ const free=kinds.filter(k=>meals[k]?.free).length;
  const known=kinds.map(k=>meals[k]?.macros).filter(Boolean);
  const m=known.reduce((a,b)=>({p:a.p+b.p,c:a.c+b.c,g:a.g+b.g,kcal:a.kcal+b.kcal}),{p:0,c:0,g:0,kcal:0});
- return '<section class="mp-section np-day"><div class="mp-sectionbody"><div class="mp-eyebrow">EQUILIBRIO NUTRIZIONALE</div><strong>Macronutrienti del menu previsto</strong>'+macroHTML(known.length?m:null)+'<p class="mp-muted">'+known.length+'/4 pasti stimati. '+(known.length<4?'I pasti senza quantità verificabili (es. pizza fuori casa o ricette modificate) non sono inclusi. ':'')+'Non sono calorie o macro realmente consumati. Non limitare le porzioni per raggiungere questi numeri. Se serve, aggiungi colazione o uno spuntino extra compatibile con le tue tolleranze.</p></div></section>';
+ return '<section class="mp-section np-day"><div class="mp-sectionbody"><div class="mp-eyebrow">EQUILIBRIO NUTRIZIONALE</div><strong>'+(free?'Stime dei soli pasti pianificati':'Macronutrienti del menu previsto')+'</strong>'+(free?'<p class="mp-muted">Pranzo o cena liberi: le stime qui sotto sono parziali, non un totale giornaliero.</p>':'')+macroHTML(known.length?m:null)+'<p class="mp-muted">'+known.length+'/4 pasti stimati. '+(known.length<4?'I pasti senza quantità verificabili (es. pizza fuori casa o ricette modificate) non sono inclusi. ':'')+'Non sono calorie o macro realmente consumati. Non limitare le porzioni per raggiungere questi numeri. Se serve, aggiungi colazione o uno spuntino extra compatibile con le tue tolleranze.</p></div></section>';
 }
 function reuseHTML(s,d,k,m){
  if(!m?.parts||m.direct)return '';
@@ -246,7 +257,7 @@ function rebalance(s,m,first,lookup,obs){
    if(s.lifePlan?.meals?.[d]?.[k]||s.lifePlan?.skippedMeals?.[d]?.[k])continue;
    if(i===0&&k==='lunch'&&work(s,d)&&new Date().getHours()>=18)continue;
    const recipe=lookup(s,row[k]);
-   if(recipe)slots.push({d,k,recipe,mult:servings(s,d,k),canChange:i>0&&!m.locked?.[d]?.[k]&&!recipe.direct&&!(k==='dinner'&&row[k]==='friday_pizza')});
+   if(recipe&&!recipe.free)slots.push({d,k,recipe,mult:servings(s,d,k),canChange:i>0&&!isWeekend(d)&&!m.locked?.[d]?.[k]&&!recipe.direct&&!(k==='dinner'&&row[k]==='friday_pizza')});
   }
  }
  const quality=(slot,newRecipe)=>{
@@ -283,5 +294,5 @@ function alternative(s,d,k,old,obs){
 }
 const css='.np-macros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:4px 0}.np-macros span{display:grid;gap:3px;border:1px solid #738cc34a;background:#162946;padding:9px;border-radius:9px;color:#b9d5ed;font-size:11px}.np-macros b{font-size:16px;color:#e8f5ff}.np-pantry,.np-reuse{display:grid;gap:8px;border:1px solid #7ba8c84d;border-radius:12px;padding:12px;background:#132b3d}.np-pantry h3{margin:0;font-size:15px}.np-stockrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #7387a43b}.np-stockrow span{min-width:0;display:grid;gap:2px}.np-stockrow small,.np-reuse small{color:#b0c6da;font-size:11px}.np-stockrow strong{white-space:nowrap;color:#a8e6d6}.np-reuse p{margin:0;font-size:12px}.np-day .mp-sectionbody{border-top:0}';
 if(typeof document!=='undefined'){const st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}
-window.SistemaNutrition={recipes,byId,F,preferred,pool,snackFor,servings,macro,macroHTML,dayPanel,reuseHTML,shoppingItems,shoppingRows,togglePurchase,recordMeal,stock,setStock,pantryPanel,attach,alternative,rebalance,index,deliReplacement};
+window.SistemaNutrition={recipes,byId,F,preferred,pool,snackFor,servings,macro,macroHTML,dayPanel,reuseHTML,shoppingItems,shoppingRows,togglePurchase,recordMeal,stock,setStock,pantryPanel,attach,alternative,rebalance,index,deliReplacement,isWeekend};
 })();
