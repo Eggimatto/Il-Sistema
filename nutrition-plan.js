@@ -233,13 +233,35 @@ function reuseHTML(s,d,k,m){
  }
  return lines.length?'<div class="np-reuse"><b>↻ Riuso programmato</b><p>'+lines.map(H).join(' ')+'</p><small>Conserva la parte non utilizzata secondo l’etichetta; non dare per scontato che sia ancora idonea.</small></div>':'';
 }
+
+/* Batch stock entry: blank fields mean leave unchanged, never assume zero. */
+function quickStockIds(s,d){
+ const order=[];
+ for(let i=0;i<3;i++){const date=add(d,i),meals=window.SistemaLifePlan?.getFood?.(s,date);if(!meals)continue;for(const k of pendingKinds(s,date,meals))for(const [id] of normalizeParts(meals[k],servings(s,date,k)))if(!order.includes(id))order.push(id)}
+ const staples=['potato','carrot','zucchini','rice','pasta','almond','yogurt','bread','oil','parm','egg'];
+ const available=stock(s,d);
+ return [...new Set([...order,...staples])].filter(id=>track(id)).sort((a,b)=>Number(!!available[a])-Number(!!available[b])).slice(0,9);
+}
+function saveStockBatch(s,values,day=today()){
+ const entries=Object.entries(values||{}).filter(([,v])=>v!==null&&v!==undefined&&String(v).trim()!=='').map(([id,v])=>({id,qty:Number(String(v).replace(',','.')),until:track(id)?expiry(id,day):day}));
+ for(const x of entries)if(!track(x.id)||!Number.isFinite(x.qty)||x.qty<0||x.qty>20000||(F[x.id].unit==='pz'&&!Number.isInteger(x.qty)))throw Error('Controlla la quantità di '+(F[x.id]?.name||x.id)+'.');
+ for(const x of entries)setStock(s,x.id,x.qty,x.until,day);
+ return entries.length;
+}
+function quickStockForm(s,d){
+ const available=stock(s,d),ids=quickStockIds(s,d);
+ if(!ids.length)return '';
+ return '<details class="np-bulk" '+(!Object.keys(available).length?'open':'')+'><summary>Scorte rapide · ingredienti dei prossimi giorni</summary><p class="mp-muted">Scrivi solo quello che hai controllato realmente. Lascia vuoti gli altri campi; 0 indica che non ne hai. Le date di ricontrollo sono stimate e modificabili nella dispensa.</p><form class="mp-fields" data-np-bulk-stock>'+ids.map(id=>'<label class="np-bulkrow"><span>'+H(F[id].name)+' <small>('+H(F[id].unit)+')</small></span><input aria-label="'+H(F[id].name)+'" name="'+H(id)+'" type="number" min="0" max="20000" step="'+(F[id].unit==='pz'?'1':'0.1')+'" inputmode="decimal" placeholder="'+H(available[id]?String(available[id].qty):'—')+'"/></label>').join('')+'<button type="submit" class="btn full">Salva le scorte controllate</button></form></details>';
+}
+
 function pantryPanel(s,d){
  const available=stock(s,d);
  const rows=Object.entries(available).map(([id,x])=>'<div class="np-stockrow"><span><b>'+H(F[id].name)+'</b><small>Controlla entro '+H(fmtDate(x.until))+'</small></span><strong>'+H(qty(id,x.qty))+'</strong></div>').join('');
  const opts=Object.entries(F).filter(([id])=>track(id)).map(([id,a])=>'<option value="'+id+'">'+H(a.name)+' ('+a.unit+')</option>').join('');
- return '<div class="np-pantry"><h3>Dispensa e riuso</h3><p class="mp-muted">La spunta della spesa registra una quantità acquistata stimata. Quando segni un pasto, sottraggo le dosi previste. Correggi le scorte reali, soprattutto se hai cucinato per più persone o cambiato porzioni.</p>'+(rows||'<p class="mp-muted">Nessuna scorta confermata. Registra gli acquisti o le quantità che hai già.</p>')+'<form data-np-stock class="mp-fields"><label>Prodotto<select name="id">'+opts+'</select></label><label>Quantità realmente disponibile (g o pezzi)<input name="qty" type="number" min="0" max="20000" step="0.1" required></label><label>Data entro cui ricontrollare / usare<input type="date" name="until" min="'+d+'" value="'+add(d,1)+'" required></label><button class="btn secondary full" type="submit">Imposta scorta reale</button></form><small class="mp-muted">0 azzera la scorta. I tempi sono promemoria prudenziali, non certificazioni di sicurezza; prevalgono etichetta, scadenza e conservazione. Congela porzioni adatte. Raffredda gli avanzi cotti e refrigerali entro 2 ore, consumali entro 48 ore o congelali; il riso cotto entro 24 ore.</small></div>';
+ return '<div class="np-pantry"><h3>Dispensa e riuso</h3><p class="mp-muted">La spunta della spesa registra una quantità acquistata stimata. Quando segni un pasto, sottraggo le dosi previste. Correggi le scorte reali, soprattutto se hai cucinato per più persone o cambiato porzioni.</p>'+(rows||'<p class="mp-muted">Nessuna scorta confermata. Registra gli acquisti o le quantità che hai già.</p>')+quickStockForm(s,d)+'<form data-np-stock class="mp-fields"><label>Prodotto<select name="id">'+opts+'</select></label><label>Quantità realmente disponibile (g o pezzi)<input name="qty" type="number" min="0" max="20000" step="0.1" required></label><label>Data entro cui ricontrollare / usare<input type="date" name="until" min="'+d+'" value="'+add(d,1)+'" required></label><button class="btn secondary full" type="submit">Imposta scorta reale</button></form><small class="mp-muted">0 azzera la scorta. I tempi sono promemoria prudenziali, non certificazioni di sicurezza; prevalgono etichetta, scadenza e conservazione. Congela porzioni adatte. Raffredda gli avanzi cotti e refrigerali entro 2 ore, consumali entro 48 ore o congelali; il riso cotto entro 24 ore.</small></div>';
 }
 function attach(s,persist,render,toast){
+ document.querySelectorAll('[data-np-bulk-stock]').forEach(form=>{if(form.dataset.npBound)return;form.dataset.npBound='1';form.addEventListener('submit',e=>{e.preventDefault();try{const n=saveStockBatch(s,Object.fromEntries(new FormData(form)));if(!n)return toast('Inserisci almeno una quantità.');window.SistemaMonthPlan?.mealChanged?.(s,today(),'stock');persist();render();toast(n+' scorte aggiornate.')}catch(err){toast(err.message)}})});
  document.querySelectorAll('[data-np-stock]').forEach(form=>{if(form.dataset.npBound)return;form.dataset.npBound='1';form.addEventListener('submit',e=>{e.preventDefault();const v=new FormData(form);try{setStock(s,String(v.get('id')),Number(v.get('qty')),String(v.get('until')));window.SistemaMonthPlan?.mealChanged?.(s,today(),'stock');persist();render();toast('Scorta aggiornata.')}catch(err){toast(err.message)}})});
 }
 
@@ -292,7 +314,7 @@ function alternative(s,d,k,old,obs){
  return v+Math.random()*.1};
  return options.map(r=>({r,v:score(r)})).sort((a,b)=>b.v-a.v)[0]?.r||null;
 }
-const css='.np-macros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:4px 0}.np-macros span{display:grid;gap:3px;border:1px solid #738cc34a;background:#162946;padding:9px;border-radius:9px;color:#b9d5ed;font-size:11px}.np-macros b{font-size:16px;color:#e8f5ff}.np-pantry,.np-reuse{display:grid;gap:8px;border:1px solid #7ba8c84d;border-radius:12px;padding:12px;background:#132b3d}.np-pantry h3{margin:0;font-size:15px}.np-stockrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #7387a43b}.np-stockrow span{min-width:0;display:grid;gap:2px}.np-stockrow small,.np-reuse small{color:#b0c6da;font-size:11px}.np-stockrow strong{white-space:nowrap;color:#a8e6d6}.np-reuse p{margin:0;font-size:12px}.np-day .mp-sectionbody{border-top:0}';
+const css='.np-bulk{border:1px solid #7595c44a;border-radius:10px;padding:10px;background:#142039}.np-bulk summary{font-size:13px;font-weight:750;cursor:pointer}.np-bulk .np-bulkrow{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:8px;align-items:center}.np-bulkrow small{color:#a7bad5}.np-bulkrow input{min-width:0;text-align:right}.np-macros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:4px 0}.np-macros span{display:grid;gap:3px;border:1px solid #738cc34a;background:#162946;padding:9px;border-radius:9px;color:#b9d5ed;font-size:11px}.np-macros b{font-size:16px;color:#e8f5ff}.np-pantry,.np-reuse{display:grid;gap:8px;border:1px solid #7ba8c84d;border-radius:12px;padding:12px;background:#132b3d}.np-pantry h3{margin:0;font-size:15px}.np-stockrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #7387a43b}.np-stockrow span{min-width:0;display:grid;gap:2px}.np-stockrow small,.np-reuse small{color:#b0c6da;font-size:11px}.np-stockrow strong{white-space:nowrap;color:#a8e6d6}.np-reuse p{margin:0;font-size:12px}.np-day .mp-sectionbody{border-top:0}';
 if(typeof document!=='undefined'){const st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}
-window.SistemaNutrition={recipes,byId,F,preferred,pool,snackFor,servings,macro,macroHTML,dayPanel,reuseHTML,shoppingItems,shoppingRows,togglePurchase,recordMeal,stock,setStock,pantryPanel,attach,alternative,rebalance,index,deliReplacement,isWeekend};
+window.SistemaNutrition={recipes,byId,F,preferred,pool,snackFor,servings,macro,macroHTML,dayPanel,reuseHTML,shoppingItems,shoppingRows,togglePurchase,recordMeal,stock,setStock,saveStockBatch,quickStockIds,quickStockForm,pantryPanel,attach,alternative,rebalance,index,deliReplacement,isWeekend};
 })();
