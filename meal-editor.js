@@ -18,12 +18,12 @@ function lp(state){
 }
 function mealValues(state,day,kind){
  const meal=window.SistemaLifePlan?.getFood?.(state,day)?.[kind]||{};
- return {name:meal.name||'',ingredients:meal.ingredients||'',how:meal.how||meal.method||'',shop:Array.isArray(meal.shop)?meal.shop.join('; '):''};
+ return {name:meal.free?'':meal.name||'',ingredients:meal.ingredients||'',how:meal.how||meal.method||'',shop:Array.isArray(meal.shop)?meal.shop.join('; '):''};
 }
 function updateMeal(state,day,kind,values){
  if(!isoDay(day)||!kinds.includes(kind))throw Error('Giorno o pasto non valido.');
  const p=lp(state),name=String(values.name||'').trim().slice(0,95);
- const ingredients=String(values.ingredients||'').trim().slice(0,380);
+ const ingredients=String(values.ingredients||'').trim().slice(0,380)||name;
  const how=String(values.how||'').trim().slice(0,500);
  const shop=list(values.shop);
  if(!name||!ingredients)throw Error('Servono nome e ingredienti.');
@@ -48,7 +48,7 @@ function fields(state,day,kind){
  const v=mealValues(state,day,kind);
  return '<form class="me-form" data-me-meal data-day="'+esc(day)+'" data-kind="'+esc(kind)+'">'+
  '<label>Nome del piatto<input name="name" maxlength="95" required value="'+esc(v.name)+'"></label>'+
- '<label>Ingredienti e quantità<textarea name="ingredients" rows="2" maxlength="380" required>'+esc(v.ingredients)+'</textarea></label>'+
+ '<label>Ingredienti e quantità (facoltativi)<textarea name="ingredients" rows="2" maxlength="380">'+esc(v.ingredients)+'</textarea></label>'+
  '<label>Preparazione o acquisto<textarea name="how" rows="2" maxlength="500">'+esc(v.how)+'</textarea></label>'+
  '<label>Da comprare (separa con ;) <textarea name="shop" rows="2" maxlength="1200">'+esc(v.shop)+'</textarea></label>'+
  '<button class="btn full" type="submit">Salva modifica</button></form>';
