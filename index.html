@@ -163,7 +163,12 @@ function training(state,day){
  [ ['Squat alla sedia','2 × 6–10','Scendi lentamente fino a sfiorare una sedia stabile e rialzati'],['Piegamenti al muro','2 × 6–10','Mani alla parete, corpo in asse'],['Ponte glutei a terra','2 × 8–12','Solleva il bacino senza inarcare la schiena'],['Bird dog','2 × 6 per lato','In quadrupedia, allunga braccio e gamba opposti con controllo'] ]:
  [ ['Affondi assistiti','2 × 6 per lato','Tieni un appoggio stabile e non andare in profondità se perdi equilibrio'],['Piegamenti su piano stabile','2 × 6–10','Usa un piano robusto; in alternativa il muro'],['Hip hinge senza pesi','2 × 8–10','Piegati dal bacino mantenendo la schiena neutra'],['Superman alternato lieve','2 × 6 per lato','Disteso prono, solleva poco un braccio e gamba opposti'] ];
  const custom=state.lifePlan?.workoutOverrides?.[day];
- return {scheduled:trainingDay(state,day),low,exercises:custom?.exercises?.length?custom.exercises:exercises,label:custom?.title||(idx%2===0?'Seduta A · corpo intero':'Seduta B · corpo intero'),time:'18:45',duration:custom?.minutes?custom.minutes+' min':'20–25 min',rest:'45–75 secondi tra le serie',warmup:'3 minuti di marcia sul posto e mobilità leggera'};
+ const recent=Array.from({length:5},(_,i)=>{const d=new Date(day+'T12:00:00');d.setDate(d.getDate()-i-1);return state.logs?.[dateKeyLocal(d)]?.sleepHours}).filter(x=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<=24);
+ function dateKeyLocal(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+ const night=state.logs?.[day]?.sleepHours;
+ const short=day===todayKey()&&trainingDay(state,day)&&!state.completions?.[day]?.sistema_forza_v1&&!state.lifePlan?.recoveryDays?.[day]&&!custom&&!low&&((typeof night==='number'&&night>=5&&night<6.5)||(recent.length>=3&&recent.filter(x=>x<6.5).length>=3));
+ const label=custom?.title||(idx%2===0?'Seduta A · corpo intero':'Seduta B · corpo intero');
+ return {scheduled:trainingDay(state,day),low,short,exercises:custom?.exercises?.length?custom.exercises:short?exercises.map(([a,b,c])=>[a,b.replace(/^2 ×/,'1 ×'),c]):exercises,label:short?label+' · breve':label,time:'18:45',duration:custom?.minutes?custom.minutes+' min':short?'10–12 min':'20–25 min',rest:'45–75 secondi tra le serie',warmup:'3 minuti di marcia sul posto e mobilità leggera'};
 }
 const entry=(name,ingredients,method,shop,optional='')=>({name,ingredients,method,shop,optional});
 const MEALS=[{id:'snack1',label:'Spuntino facile',ico:'✦'},{id:'lunch',label:'Pranzo',ico:'◉'},{id:'snack2',label:'Spuntino flessibile',ico:'✧'},{id:'dinner',label:'Cena',ico:'☾'}];
